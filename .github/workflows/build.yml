@@ -21,31 +21,59 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Find Android project
+      - name: Install unzip
+        run: sudo apt-get update && sudo apt-get install -y unzip
+
+      - name: Extract project ZIP
         run: |
-          echo "Searching for Gradle project..."
-          find . -maxdepth 5 -type f \
+          mkdir -p extracted
+
+          ZIP_FILES=$(find . -maxdepth 3 -type f -iname "*.zip")
+
+          if [ -z "$ZIP_FILES" ]; then
+            echo "ERROR: Project ZIP not found!"
+            find . -maxdepth 4 -type f
+            exit 1
+          fi
+
+          while IFS= read -r ZIP; do
+            echo "Extracting: $ZIP"
+            unzip -o "$ZIP" -d extracted
+          done <<< "$ZIP_FILES"
+
+      - name: Locate Gradle project
+        id: locate
+        run: |
+          SETTINGS=$(find extracted . -type f \
             \( -name "settings.gradle" \
-            -o -name "settings.gradle.kts" \)
+            -o -name "settings.gradle.kts" \) \
+            -not -path "./.git/*" | head -n 1)
+
+          if [ -z "$SETTINGS" ]; then
+            echo "ERROR: Gradle project not found!"
+            find extracted -maxdepth 6 -type f
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$SETTINGS")
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Found project: $PROJECT_DIR"
 
       - name: Build APK
         run: |
-          PROJECT_DIR=$(dirname "$(find . -maxdepth 5 -type f \
-            \( -name "settings.gradle" \
-            -o -name "settings.gradle.kts" \) | head -n 1)")
+          cd "${{ steps.locate.outputs.dir }}"
 
-          if [ -z "$PROJECT_DIR" ] || [ "$PROJECT_DIR" = "." ]; then
-            PROJECT_DIR="."
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+            ./gradlew --no-daemon assembleDebug
+          else
+            gradle --no-daemon assembleDebug
           fi
-
-          echo "Project directory: $PROJECT_DIR"
-          cd "$PROJECT_DIR"
-
-          gradle --no-daemon assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: UROK-4.0-ALPHA3-APK
-          path: '**/build/outputs/apk/debug/*.apk'
+          path: extracted/**/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
