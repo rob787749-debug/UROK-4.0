@@ -1,16 +1,16 @@
+
 name: Build UROK 4.0 ALPHA 3 APK
 
 on:
-  workflow_dispatch:
   push:
-    branches: [ main ]
-
-permissions:
-  contents: read
+    branches:
+      - main
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -19,22 +19,33 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: 17
 
-      - name: Set up Gradle 8.9
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+      - name: Find Android project
+        run: |
+          echo "Searching for Gradle project..."
+          find . -maxdepth 5 -type f \
+            \( -name "settings.gradle" \
+            -o -name "settings.gradle.kts" \)
 
-      - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+      - name: Build APK
+        run: |
+          PROJECT_DIR=$(dirname "$(find . -maxdepth 5 -type f \
+            \( -name "settings.gradle" \
+            -o -name "settings.gradle.kts" \) | head -n 1)")
 
-      - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk UROK-4.0-ALPHA3.apk
+          if [ -z "$PROJECT_DIR" ] || [ "$PROJECT_DIR" = "." ]; then
+            PROJECT_DIR="."
+          fi
 
-      - name: Upload standalone APK
+          echo "Project directory: $PROJECT_DIR"
+          cd "$PROJECT_DIR"
+
+          gradle --no-daemon assembleDebug
+
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: UROK-4.0-ALPHA3-APK
-          path: UROK-4.0-ALPHA3.apk
+          path: '**/build/outputs/apk/debug/*.apk'
           if-no-files-found: error
